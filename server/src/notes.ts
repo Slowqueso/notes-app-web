@@ -1,0 +1,105 @@
+import type { FastifyInstance, FastifyReply } from "fastify";
+import pg from "pg";
+
+// Note Dates are plain calendar dates: hand back 'YYYY-MM-DD' instead of a JS Date (OID 1082 = date).
+pg.types.setTypeParser(1082, (v) => v);
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+export function isValidNoteDate(v: unknown): v is string {
+  if (typeof v !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(v)) return false;
+  const d = new Date(`${v}T00:00:00Z`);
+  return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === v;
+}
+
+/** Text of the first markdown heading, else the first non-blank line, else "Untitled". */
+export function deriveTitle(body: string): string {
+  const lines = body.split(/\r?\n/);
+  const clean = (l: string) => l.trim().replace(/^#{1,6}\s+/, "").replace(/\s+#+$/, "").trim();
+  for (const l of lines) {
+    if (/^\s{0,3}#{1,6}\s+\S/.test(l) && clean(l)) return clean(l);
+  }
+  const first = lines.find((l) => l.trim() !== "");
+  return first ? first.trim() : "Untitled";
+}
+
+type Row = {
+  id: string;
+  body: string;
+  note_date: string;
+  created_at: Date;
+  updated_at: Date;
+  deleted_at: Date | null;
+  version: number;
+};
+
+const COLUMNS = "id, body, note_date, created_at, updated_at, deleted_at, version";
+
+export function toNote(r: Row) {
+  return {
+    id: r.id,
+    title: deriveTitle(r.body),
+    body: r.body,
+    note_date: r.note_date,
+    created_at: r.created_at.toISOString(),
+    updated_at: r.updated_at.toISOString(),
+    deleted_at: r.deleted_at ? r.deleted_at.toISOString() : null,
+    version: r.version,
+  };
+}
+
+const bad = (reply: FastifyReply, error: string) => reply.code(400).send({ error });
+
+export function registerNotes(app: FastifyInstance, pool: pg.Pool) {
+  app.post("/api/notes", async (req, reply) => {
+    const { body, note_date } = (req.body ?? {}) as { body?: unknown; note_date?: unknown };
+    if (typeof body !== "string") return bad(reply, "body must be a string");
+    // A Note is only created on its first non-empty edit.
+    if (body.trim() === "") return bad(reply, "body must not be empty");
+    if (!isValidNoteDate(note_date)) return bad(reply, "note_date must be YYYY-MM-DD");
+    const { rows } = await pool.query<Row>(
+      `INSERT INTO notes (body, note_date) VALUES ($1, $2) RETURNING ${COLUMNS}`,
+      [body, note_date],
+    );
+    return reply.code(201).send(toNote(rows[0]!));
+  });
+
+  app.get("/api/notes/:id", async (req, reply) => {
+    const { id } = req.params as { id: string };
+    if (!UUID_RE.test(id)) return reply.code(404).send({ error: "not found" });
+    const { rows } = await pool.query<Row>(`SELECT ${COLUMNS} FROM notes WHERE id = $1`, [id]);
+    if (!rows[0]) return reply.code(404).send({ error: "not found" });
+    return toNote(rows[0]);
+  });
+
+  // Partial update with optimistic concurrency (ADR-0003): `version` is the version the client last saw.
+  app.patch("/api/notes/:id", async (req, reply) => {
+    const { id } = req.params as { id: string };
+    const { body, note_date, version } = (req.body ?? {}) as {
+      body?: unknown;
+      note_date?: unknown;
+      version?: unknown;
+    };
+    if (!Number.isInteger(version)) return bad(reply, "version is required");
+    if (body === undefined && note_date === undefined) return bad(reply, "nothing to update");
+    if (body !== undefined && typeof body !== "string") return bad(reply, "body must be a string");
+    if (note_date !== undefined && !isValidNoteDate(note_date)) return bad(reply, "note_date must be YYYY-MM-DD");
+    if (!UUID_RE.test(id)) return reply.code(404).send({ error: "not found" });
+
+    const { rows } = await pool.query<Row>(
+      `UPDATE notes
+          SET body = COALESCE($2, body),
+              note_date = COALESCE($3::date, note_date),
+              version = version + 1,
+              updated_at = now()
+        WHERE id = $1 AND version = $4
+        RETURNING ${COLUMNS}`,
+      [id, body ?? null, note_date ?? null, version],
+    );
+    if (rows[0]) return toNote(rows[0]);
+
+    const current = await pool.query<Row>(`SELECT ${COLUMNS} FROM notes WHERE id = $1`, [id]);
+    if (!current.rows[0]) return reply.code(404).send({ error: "not found" });
+    return reply.code(409).send({ error: "conflict", note: toNote(current.rows[0]) });
+  });
+}

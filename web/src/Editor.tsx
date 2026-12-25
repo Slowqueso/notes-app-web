@@ -1,0 +1,132 @@
+import { useCallback, useEffect, useRef, useState } from "react";
+
+export type Note = {
+  id: string;
+  title: string;
+  body: string;
+  note_date: string;
+  created_at: string;
+  updated_at: string;
+  deleted_at: string | null;
+  version: number;
+};
+
+export type SaveStatus = "idle" | "unsaved" | "saving" | "saved" | "error" | "conflict";
+
+const AUTOSAVE_DELAY_MS = 800;
+
+/** Today's calendar date in the browser's local timezone, as YYYY-MM-DD. */
+export function localToday(now = new Date()): string {
+  const p = (n: number) => String(n).padStart(2, "0");
+  return `${now.getFullYear()}-${p(now.getMonth() + 1)}-${p(now.getDate())}`;
+}
+
+const STATUS_LABEL: Record<SaveStatus, string> = {
+  idle: "",
+  unsaved: "Unsaved changes",
+  saving: "Saving…",
+  saved: "Saved",
+  error: "Error saving. Will retry on next edit.",
+  conflict: "Conflict: this note changed elsewhere.",
+};
+
+/**
+ * A blank new Note creates nothing on the server: the first save (POST) only happens on the first
+ * non-empty edit. After that, saves PATCH with the last known version.
+ */
+export function NoteEditor({ initial }: { initial?: Note }) {
+  const [body, setBody] = useState(initial?.body ?? "");
+  const [title, setTitle] = useState(initial?.title ?? "");
+  const [status, setStatus] = useState<SaveStatus>("idle");
+
+  const noteRef = useRef<{ id: string; version: number } | null>(
+    initial ? { id: initial.id, version: initial.version } : null,
+  );
+  const dateRef = useRef(initial?.note_date ?? localToday());
+  const latestBody = useRef(body);
+  const savedBody = useRef<string | null>(initial?.body ?? null);
+  const inFlight = useRef(false);
+  const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
+
+  const save = useCallback(async () => {
+    clearTimeout(timer.current);
+    if (inFlight.current) return; // the running save re-checks when it finishes
+    inFlight.current = true;
+    try {
+      for (;;) {
+        const text = latestBody.current;
+        const existing = noteRef.current;
+        if (text === savedBody.current) return;
+        if (!existing && text.trim() === "") return; // untouched / still empty: nothing server-side
+        setStatus("saving");
+        const res = existing
+          ? await fetch(`/api/notes/${existing.id}`, {
+              method: "PATCH",
+              headers: { "content-type": "application/json" },
+              body: JSON.stringify({ body: text, version: existing.version }),
+            })
+          : await fetch("/api/notes", {
+              method: "POST",
+              headers: { "content-type": "application/json" },
+              body: JSON.stringify({ body: text, note_date: dateRef.current }),
+            });
+        if (res.status === 409) return setStatus("conflict");
+        if (!res.ok) return setStatus("error");
+        const note = (await res.json()) as Note;
+        noteRef.current = { id: note.id, version: note.version };
+        savedBody.current = text;
+        setTitle(note.title);
+        if (latestBody.current === text) return setStatus("saved");
+      }
+    } catch {
+      setStatus("error");
+    } finally {
+      inFlight.current = false;
+    }
+  }, []);
+
+  const onChange = (value: string) => {
+    setBody(value);
+    latestBody.current = value;
+    if (value === savedBody.current || (!noteRef.current && value.trim() === "")) {
+      clearTimeout(timer.current);
+      setStatus(noteRef.current ? "saved" : "idle");
+      return;
+    }
+    setStatus("unsaved");
+    clearTimeout(timer.current);
+    timer.current = setTimeout(save, AUTOSAVE_DELAY_MS);
+  };
+
+  // Flush a pending save when leaving the editor.
+  useEffect(() => () => {
+    clearTimeout(timer.current);
+    void save();
+  }, [save]);
+
+  return (
+    <section>
+      <header>
+        <strong>{title || (noteRef.current ? "Untitled" : "New note")}</strong>{" "}
+        <small>{dateRef.current}</small>{" "}
+        <span role="status" aria-live="polite" data-status={status}>
+          {STATUS_LABEL[status]}
+        </span>
+      </header>
+      <textarea
+        aria-label="Note body"
+        autoFocus
+        value={body}
+        placeholder="Write markdown…"
+        onChange={(e) => onChange(e.target.value)}
+        onKeyDown={(e) => {
+          if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") {
+            e.preventDefault();
+            void save();
+          }
+        }}
+        style={{ width: "100%", minHeight: "60vh", font: "inherit" }}
+      />
+    </section>
+  );
+}

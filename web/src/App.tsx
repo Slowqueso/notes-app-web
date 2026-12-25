@@ -1,9 +1,11 @@
 import { type FormEvent, useEffect, useState } from "react";
+import { NoteEditor } from "./Editor";
 
 type Status = "loading" | "signed-out" | "signed-in";
 
 export function App() {
   const [status, setStatus] = useState<Status>("loading");
+  const [editorKey, setEditorKey] = useState(0);
 
   useEffect(() => {
     fetch("/api/auth/session")
@@ -17,6 +19,7 @@ export function App() {
   return (
     <main>
       <h1>Notes</h1>
+      <button onClick={() => setEditorKey((k) => k + 1)}>New note</button>{" "}
       <button
         onClick={async () => {
           await fetch("/api/auth/logout", { method: "POST" });
@@ -25,6 +28,7 @@ export function App() {
       >
         Sign out
       </button>
+      <NoteEditor key={editorKey} />
     </main>
   );
 }
