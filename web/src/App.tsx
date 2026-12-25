@@ -2,6 +2,7 @@ import { type FormEvent, useEffect, useState } from "react";
 import { NoteEditor } from "./Editor";
 import { OpenNote } from "./OpenNote";
 import { NotesSidebar } from "./Sidebar";
+import { TrashView } from "./Trash";
 
 type Status = "loading" | "signed-out" | "signed-in";
 
@@ -9,6 +10,7 @@ export function App() {
   const [status, setStatus] = useState<Status>("loading");
   const [editorKey, setEditorKey] = useState(0);
   const [openId, setOpenId] = useState<string | null>(null);
+  const [showTrash, setShowTrash] = useState(false);
 
   useEffect(() => {
     fetch("/api/auth/session")
@@ -23,9 +25,11 @@ export function App() {
     <main>
       <h1>Notes</h1>
       <button onClick={() => {
+          setShowTrash(false);
           setOpenId(null);
           setEditorKey((k) => k + 1);
         }}>New note</button>{" "}
+      <button onClick={() => setShowTrash((t) => !t)} aria-pressed={showTrash}>Trash</button>{" "}
       <button
         onClick={async () => {
           await fetch("/api/auth/logout", { method: "POST" });
@@ -35,9 +39,9 @@ export function App() {
         Sign out
       </button>
       <div style={{ display: "flex", gap: "1.5rem" }}>
-        <NotesSidebar selectedId={openId} onSelect={setOpenId} />
+        <NotesSidebar selectedId={openId} onSelect={(id) => { setShowTrash(false); setOpenId(id); }} />
         <div style={{ flex: 1 }}>
-          {openId ? <OpenNote id={openId} /> : <NoteEditor key={editorKey} />}
+          {showTrash ? <TrashView /> : openId ? <OpenNote id={openId} onDeleted={() => { setOpenId(null); setEditorKey((k) => k + 1); }} /> : <NoteEditor key={editorKey} />}
         </div>
       </div>
     </main>

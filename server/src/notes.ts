@@ -102,7 +102,7 @@ export function registerNotes(app: FastifyInstance, pool: pg.Pool) {
               note_date = COALESCE($3::date, note_date),
               version = version + 1,
               updated_at = now()
-        WHERE id = $1 AND version = $4
+        WHERE id = $1 AND version = $4 AND deleted_at IS NULL
         RETURNING ${COLUMNS}`,
       [id, body ?? null, note_date ?? null, version],
     );
@@ -110,6 +110,70 @@ export function registerNotes(app: FastifyInstance, pool: pg.Pool) {
 
     const current = await pool.query<Row>(`SELECT ${COLUMNS} FROM notes WHERE id = $1`, [id]);
     if (!current.rows[0]) return reply.code(404).send({ error: "not found" });
-    return reply.code(409).send({ error: "conflict", note: toNote(current.rows[0]) });
+    // A trashed Note is read-only until restored.
+    const error = current.rows[0].deleted_at ? "trashed" : "conflict";
+    return reply.code(409).send({ error, note: toNote(current.rows[0]) });
+  });
+
+  // Delete = move to Trash (soft). Idempotent; bumps version so stale editors get a conflict.
+  app.delete("/api/notes/:id", async (req, reply) => {
+    const { id } = req.params as { id: string };
+    if (!UUID_RE.test(id)) return reply.code(404).send({ error: "not found" });
+    const { rows } = await pool.query<Row>(
+      `UPDATE notes
+          SET deleted_at = COALESCE(deleted_at, now()),
+              version = CASE WHEN deleted_at IS NULL THEN version + 1 ELSE version END
+        WHERE id = $1
+        RETURNING ${COLUMNS}`,
+      [id],
+    );
+    if (!rows[0]) return reply.code(404).send({ error: "not found" });
+    return toNote(rows[0]);
+  });
+
+  // Trash: nothing is ever purged automatically; only the routes below remove rows.
+  app.get("/api/trash", async () => {
+    const { rows } = await pool.query<Pick<Row, "id" | "body" | "note_date" | "deleted_at">>(
+      `SELECT id, body, note_date, deleted_at FROM notes
+        WHERE deleted_at IS NOT NULL
+        ORDER BY deleted_at DESC, id DESC`,
+    );
+    return rows.map((r) => ({
+      id: r.id,
+      title: deriveTitle(r.body),
+      note_date: r.note_date,
+      deleted_at: r.deleted_at!.toISOString(),
+    }));
+  });
+
+  // Restore returns the Note to its Note Date. No-op (200) if it is not trashed.
+  app.post("/api/trash/:id/restore", async (req, reply) => {
+    const { id } = req.params as { id: string };
+    if (!UUID_RE.test(id)) return reply.code(404).send({ error: "not found" });
+    const { rows } = await pool.query<Row>(
+      `UPDATE notes
+          SET deleted_at = NULL,
+              version = CASE WHEN deleted_at IS NOT NULL THEN version + 1 ELSE version END
+        WHERE id = $1
+        RETURNING ${COLUMNS}`,
+      [id],
+    );
+    if (!rows[0]) return reply.code(404).send({ error: "not found" });
+    return toNote(rows[0]);
+  });
+
+  // Empty trash: permanently removes every trashed Note.
+  app.delete("/api/trash", async () => {
+    const { rowCount } = await pool.query(`DELETE FROM notes WHERE deleted_at IS NOT NULL`);
+    return { purged: rowCount ?? 0 };
+  });
+
+  // Purge one trashed Note. Live Notes cannot be purged (404).
+  app.delete("/api/trash/:id", async (req, reply) => {
+    const { id } = req.params as { id: string };
+    if (!UUID_RE.test(id)) return reply.code(404).send({ error: "not found" });
+    const { rowCount } = await pool.query(`DELETE FROM notes WHERE id = $1 AND deleted_at IS NOT NULL`, [id]);
+    if (!rowCount) return reply.code(404).send({ error: "not found" });
+    return reply.code(204).send();
   });
 }

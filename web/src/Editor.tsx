@@ -38,7 +38,7 @@ const STATUS_LABEL: Record<SaveStatus, string> = {
  * A blank new Note creates nothing on the server: the first save (POST) only happens on the first
  * non-empty edit. After that, saves PATCH with the last known version.
  */
-export function NoteEditor({ initial }: { initial?: Note }) {
+export function NoteEditor({ initial, onDeleted }: { initial?: Note; onDeleted?: () => void }) {
   const [body, setBody] = useState(initial?.body ?? "");
   const [title, setTitle] = useState(initial?.title ?? "");
   const [status, setStatus] = useState<SaveStatus>("idle");
@@ -52,12 +52,13 @@ export function NoteEditor({ initial }: { initial?: Note }) {
   const latestBody = useRef(body);
   const savedBody = useRef<string | null>(initial?.body ?? null);
   const inFlight = useRef(false);
+  const trashed = useRef(false);
   const conflict = useRef<Note | null>(null); // latest server copy while a conflict is unresolved
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
 
   const save = useCallback(async () => {
     clearTimeout(timer.current);
-    if (inFlight.current || conflict.current) return; // the running save re-checks when it finishes
+    if (inFlight.current || conflict.current || trashed.current) return; // the running save re-checks when it finishes
     inFlight.current = true;
     try {
       for (;;) {
@@ -95,6 +96,20 @@ export function NoteEditor({ initial }: { initial?: Note }) {
       inFlight.current = false;
     }
   }, [queryClient]);
+
+  const deleteNote = async () => {
+    const existing = noteRef.current;
+    if (!existing) return;
+    trashed.current = true; // stop autosave from touching a trashed Note
+    clearTimeout(timer.current);
+    const res = await fetch(`/api/notes/${existing.id}`, { method: "DELETE" });
+    if (!res.ok) {
+      trashed.current = false;
+      return setStatus("error");
+    }
+    void queryClient.invalidateQueries({ queryKey: ["notes"] });
+    onDeleted?.();
+  };
 
   const resolve = (choice: ConflictChoice) => {
     const latest = conflict.current;
@@ -139,6 +154,7 @@ export function NoteEditor({ initial }: { initial?: Note }) {
           {STATUS_LABEL[status]}
         </span>
       </header>
+      {noteRef.current && <button onClick={() => void deleteNote()}>Delete</button>}
       <div role="group" aria-label="View">
         {(["edit", "split", "preview"] as const).map((v) => (
           <button key={v} aria-pressed={view === v} onClick={() => setView(v)}>
