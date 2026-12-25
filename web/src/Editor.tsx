@@ -1,3 +1,4 @@
+import { useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 export type Note = {
@@ -38,6 +39,7 @@ export function NoteEditor({ initial }: { initial?: Note }) {
   const [body, setBody] = useState(initial?.body ?? "");
   const [title, setTitle] = useState(initial?.title ?? "");
   const [status, setStatus] = useState<SaveStatus>("idle");
+  const queryClient = useQueryClient();
 
   const noteRef = useRef<{ id: string; version: number } | null>(
     initial ? { id: initial.id, version: initial.version } : null,
@@ -76,6 +78,7 @@ export function NoteEditor({ initial }: { initial?: Note }) {
         noteRef.current = { id: note.id, version: note.version };
         savedBody.current = text;
         setTitle(note.title);
+        void queryClient.invalidateQueries({ queryKey: ["notes"] }); // refresh the sidebar
         if (latestBody.current === text) return setStatus("saved");
       }
     } catch {
@@ -83,7 +86,7 @@ export function NoteEditor({ initial }: { initial?: Note }) {
     } finally {
       inFlight.current = false;
     }
-  }, []);
+  }, [queryClient]);
 
   const onChange = (value: string) => {
     setBody(value);

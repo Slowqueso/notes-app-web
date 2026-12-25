@@ -64,6 +64,16 @@ export function registerNotes(app: FastifyInstance, pool: pg.Pool) {
     return reply.code(201).send(toNote(rows[0]!));
   });
 
+  // Sidebar list: non-trashed Notes, newest day first, newest Note first within a day.
+  app.get("/api/notes", async () => {
+    const { rows } = await pool.query<Pick<Row, "id" | "body" | "note_date">>(
+      `SELECT id, body, note_date FROM notes
+        WHERE deleted_at IS NULL
+        ORDER BY note_date DESC, created_at DESC, id DESC`,
+    );
+    return rows.map((r) => ({ id: r.id, title: deriveTitle(r.body), note_date: r.note_date }));
+  });
+
   app.get("/api/notes/:id", async (req, reply) => {
     const { id } = req.params as { id: string };
     if (!UUID_RE.test(id)) return reply.code(404).send({ error: "not found" });

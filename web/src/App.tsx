@@ -1,11 +1,14 @@
 import { type FormEvent, useEffect, useState } from "react";
 import { NoteEditor } from "./Editor";
+import { OpenNote } from "./OpenNote";
+import { NotesSidebar } from "./Sidebar";
 
 type Status = "loading" | "signed-out" | "signed-in";
 
 export function App() {
   const [status, setStatus] = useState<Status>("loading");
   const [editorKey, setEditorKey] = useState(0);
+  const [openId, setOpenId] = useState<string | null>(null);
 
   useEffect(() => {
     fetch("/api/auth/session")
@@ -19,7 +22,10 @@ export function App() {
   return (
     <main>
       <h1>Notes</h1>
-      <button onClick={() => setEditorKey((k) => k + 1)}>New note</button>{" "}
+      <button onClick={() => {
+          setOpenId(null);
+          setEditorKey((k) => k + 1);
+        }}>New note</button>{" "}
       <button
         onClick={async () => {
           await fetch("/api/auth/logout", { method: "POST" });
@@ -28,7 +34,12 @@ export function App() {
       >
         Sign out
       </button>
-      <NoteEditor key={editorKey} />
+      <div style={{ display: "flex", gap: "1.5rem" }}>
+        <NotesSidebar selectedId={openId} onSelect={setOpenId} />
+        <div style={{ flex: 1 }}>
+          {openId ? <OpenNote id={openId} /> : <NoteEditor key={editorKey} />}
+        </div>
+      </div>
     </main>
   );
 }
