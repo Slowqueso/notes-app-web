@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { MarkdownPreview } from "./MarkdownPreview";
 
 export type Note = {
   id: string;
@@ -38,6 +39,7 @@ export function NoteEditor({ initial }: { initial?: Note }) {
   const [body, setBody] = useState(initial?.body ?? "");
   const [title, setTitle] = useState(initial?.title ?? "");
   const [status, setStatus] = useState<SaveStatus>("idle");
+  const [view, setView] = useState<"edit" | "split" | "preview">("edit");
 
   const noteRef = useRef<{ id: string; version: number } | null>(
     initial ? { id: initial.id, version: initial.version } : null,
@@ -113,6 +115,15 @@ export function NoteEditor({ initial }: { initial?: Note }) {
           {STATUS_LABEL[status]}
         </span>
       </header>
+      <div role="group" aria-label="View">
+        {(["edit", "split", "preview"] as const).map((v) => (
+          <button key={v} aria-pressed={view === v} onClick={() => setView(v)}>
+            {v}
+          </button>
+        ))}
+      </div>
+      <div style={{ display: "flex", gap: "1rem" }}>
+      {view !== "preview" && (
       <textarea
         aria-label="Note body"
         autoFocus
@@ -125,8 +136,15 @@ export function NoteEditor({ initial }: { initial?: Note }) {
             void save();
           }
         }}
-        style={{ width: "100%", minHeight: "60vh", font: "inherit" }}
+        style={{ flex: 1, width: "100%", minHeight: "60vh", font: "inherit" }}
       />
+      )}
+      {view !== "edit" && (
+        <div style={{ flex: 1, minWidth: 0 }}>
+          <MarkdownPreview source={body} />
+        </div>
+      )}
+      </div>
     </section>
   );
 }
