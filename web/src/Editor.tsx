@@ -147,7 +147,7 @@ export function NoteEditor({ initial }: { initial?: Note }) {
         ))}
       </div>
       {status === "conflict" && <ConflictBanner onResolve={resolve} />}
-      <div style={{ display: "flex", gap: "1rem" }}>
+      <div className="panes">
       {view !== "preview" && (
       <textarea
         aria-label="Note body"
@@ -161,11 +161,10 @@ export function NoteEditor({ initial }: { initial?: Note }) {
             void save();
           }
         }}
-        style={{ flex: 1, width: "100%", minHeight: "60vh", font: "inherit" }}
       />
       )}
       {view !== "edit" && (
-        <div style={{ flex: 1, minWidth: 0 }}>
+        <div className="pane">
           <MarkdownPreview source={body} />
         </div>
       )}
