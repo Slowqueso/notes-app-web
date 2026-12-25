@@ -105,6 +105,23 @@ describe("get and update note", () => {
     expect(note).toMatchObject({ note_date: "2026-01-31", body: "x", version: 2 });
   });
 
+  it("keeps a changed note_date a plain date on re-read and regroups it in the list", async () => {
+    const created = await (await create({ body: "# Movable", note_date: "2091-05-05" })).json();
+    const moved = await (await patch(created.id, { note_date: "2091-05-01", version: 1 })).json();
+    expect(moved.note_date).toBe("2091-05-01");
+    expect((await (await api(`/api/notes/${created.id}`)).json()).note_date).toBe("2091-05-01");
+    const list = (await (await api("/api/notes")).json()) as { id: string; note_date: string }[];
+    expect(list.find((n) => n.id === created.id)?.note_date).toBe("2091-05-01");
+  });
+
+  it("rejects an invalid note_date without changing the note or its version", async () => {
+    const created = await (await create({ body: "x", note_date: "2026-03-05" })).json();
+    for (const note_date of ["2026-13-01", "2026-3-5", "2026-03-05T00:00:00Z", 20260305, null]) {
+      expect((await patch(created.id, { note_date, version: 1 })).status).toBe(400);
+    }
+    expect(await (await api(`/api/notes/${created.id}`)).json()).toMatchObject({ note_date: "2026-03-05", version: 1 });
+  });
+
   it("rejects a stale version with 409 and the current note, leaving it untouched", async () => {
     const created = await (await create({ body: "v1", note_date: "2026-03-05" })).json();
     await patch(created.id, { body: "v2", version: 1 });
