@@ -1,0 +1,118 @@
+:root {
+  color-scheme: light dark;
+  --bg: #ffffff;
+  --fg: #1f2328;
+  --muted: #656d76;
+  --border: #d0d7de;
+  --surface: #f6f8fa;
+  --accent: #0969da;
+  --danger: #cf222e;
+  --sidebar-width: 16rem;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #0d1117;
+    --fg: #e6edf3;
+    --muted: #8d96a0;
+    --border: #30363d;
+    --surface: #161b22;
+    --accent: #58a6ff;
+    --danger: #ff7b72;
+  }
+  /* highlight.js github.css is light-only; recolor the tokens we use */
+  .hljs { color: var(--fg); background: var(--surface); }
+  .hljs-comment, .hljs-quote { color: #8b949e; }
+  .hljs-keyword, .hljs-doctag, .hljs-template-tag, .hljs-type, .hljs-variable.language_ { color: #ff7b72; }
+  .hljs-title, .hljs-title.class_, .hljs-title.function_ { color: #d2a8ff; }
+  .hljs-attr, .hljs-attribute, .hljs-literal, .hljs-meta, .hljs-number, .hljs-operator,
+  .hljs-variable, .hljs-selector-attr, .hljs-selector-class, .hljs-selector-id { color: #79c0ff; }
+  .hljs-string, .hljs-regexp, .hljs-meta .hljs-string { color: #a5d6ff; }
+  .hljs-built_in, .hljs-symbol { color: #ffa657; }
+  .hljs-name, .hljs-selector-tag, .hljs-selector-pseudo { color: #7ee787; }
+}
+
+*, *::before, *::after { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--fg);
+  font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+  line-height: 1.5;
+}
+
+a { color: var(--accent); }
+
+main { max-width: 80rem; margin: 0 auto; padding: 1rem; }
+
+button, input, textarea {
+  font: inherit;
+  color: var(--fg);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 0.35rem 0.7rem;
+}
+button { cursor: pointer; }
+button[aria-pressed="true"], button[aria-current="true"] {
+  border-color: var(--accent);
+  font-weight: 600;
+}
+[role="alert"] { color: var(--danger); }
+small { color: var(--muted); }
+
+.toolbar { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-bottom: 1rem; }
+.menu-button { display: none; }
+
+.layout { display: flex; gap: 1.5rem; align-items: flex-start; }
+.sidebar { flex: 0 0 var(--sidebar-width); min-width: 0; }
+.sidebar ul { list-style: none; padding: 0; margin: 0; }
+.sidebar li + li { margin-top: 0.25rem; }
+.sidebar li button { width: 100%; text-align: left; }
+.sidebar h2 { font-size: 0.95rem; color: var(--muted); }
+.content { flex: 1; min-width: 0; }
+.scrim { display: none; }
+
+.panes { display: flex; gap: 1rem; margin-top: 0.75rem; }
+.panes textarea { flex: 1; width: 100%; min-width: 0; min-height: 60vh; resize: vertical; }
+.pane { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.markdown-preview { overflow-x: auto; }
+.markdown-preview pre { overflow-x: auto; background: var(--surface); padding: 0.75rem; border-radius: 6px; }
+.markdown-preview img { max-width: 100%; }
+.markdown-preview table { display: block; overflow-x: auto; border-collapse: collapse; }
+.markdown-preview th, .markdown-preview td { border: 1px solid var(--border); padding: 0.25rem 0.5rem; }
+
+@media (max-width: 720px) {
+  main { padding: 0.75rem; }
+  .menu-button { display: inline-block; }
+
+  .sidebar {
+    position: fixed;
+    inset: 0 auto 0 0;
+    z-index: 20;
+    width: min(85vw, 20rem);
+    padding: 1rem;
+    overflow-y: auto;
+    background: var(--bg);
+    border-right: 1px solid var(--border);
+    transform: translateX(-100%);
+    visibility: hidden;
+    transition: transform 0.2s ease, visibility 0.2s;
+  }
+  .sidebar[data-open="true"] { transform: none; visibility: visible; }
+  .scrim { display: block; position: fixed; inset: 0; z-index: 10; background: rgb(0 0 0 / 0.5); }
+
+  .panes { flex-direction: column; }
+  .panes textarea { min-height: 40vh; }
+  button, input, textarea { min-height: 2.5rem; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sidebar { transition: none; }
+}
+
+.search input { width: 100%; box-sizing: border-box; }
+.search-results .snippet { display: block; color: var(--muted); font-size: 0.85rem; }
+.search-results mark { background: #ffe58a; color: inherit; }
+a.button { font: inherit; padding: 0.25rem 0.6rem; border: 1px solid currentColor; border-radius: 4px; color: inherit; text-decoration: none; }

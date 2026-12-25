@@ -13,5 +13,5 @@ try {
   client.release();
 }
 
-const app = await buildApp({ pool });
+const app = await buildApp({ pool, auth: config.auth, trustProxy: config.trustProxy });
 await app.listen({ port: config.port, host: config.host });
