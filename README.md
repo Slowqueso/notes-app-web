@@ -8,7 +8,7 @@
 - `npm run test:e2e`: Playwright browser flows (sign in/autosave/Ctrl+S, two-tab conflict, search). Needs Docker; starts its own throwaway Postgres on a random port, builds web, serves the app on :3100 (`E2E_PORT` to change), then tears everything down. First run: `npx playwright install chromium`. Not part of `npm test`.
 - `npm run typecheck`
 
-Config comes from env vars: `DATABASE_URL`, `PASSWORD_HASH` (generate with `npm run hash-password -- <password>`) and `SESSION_SECRET` (32+ chars) are required; `PORT`, `HOST`, `COOKIE_SECURE` (set `true` behind HTTPS) are optional; Compose also reads `POSTGRES_*`.
+Config comes from env vars: `DATABASE_URL`, `PASSWORD_HASH` (generate with `npm run hash-password -- <password>`) and `SESSION_SECRET` (32+ chars) are required; `PORT`, `HOST`, `COOKIE_SECURE` (set `true` behind HTTPS), `TRUST_PROXY` (set `true` only behind a reverse proxy) are optional; Compose also reads `POSTGRES_*`.
 
 ## Production deploy
 
@@ -23,6 +23,7 @@ Config comes from env vars: `DATABASE_URL`, `PASSWORD_HASH` (generate with `npm 
    | `SESSION_SECRET` | yes | 32+ random chars: `openssl rand -hex 32`. |
    | `DATABASE_URL` | yes (server) | Built by Compose from the `POSTGRES_*` values; set it yourself only when running the server outside Compose. |
    | `COOKIE_SECURE` | no | Defaults to `true` in prod Compose. Keep it on behind HTTPS; set `false` only for plain-HTTP testing. |
+   | `TRUST_PROXY` | no | Defaults to `false`. Set `true` only behind a reverse proxy you control: the login rate limit then keys on `X-Forwarded-For` instead of the proxy's IP (otherwise all clients share one limit). Never enable it when the app is directly exposed, since clients could spoof the header. |
    | `PORT`, `HOST` | no | Default `3000`, `0.0.0.0`. |
 
 2. Start it: `docker compose -f docker-compose.prod.yml up -d --build`, then open `http://localhost:3000`. Put a TLS reverse proxy in front for real use.

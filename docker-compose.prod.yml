@@ -31,6 +31,8 @@ services:
       PASSWORD_HASH: ${PASSWORD_HASH:?Set PASSWORD_HASH in .env (npm run hash-password -- <password>)}
       SESSION_SECRET: ${SESSION_SECRET:?Set SESSION_SECRET in .env (openssl rand -hex 32)}
       COOKIE_SECURE: ${COOKIE_SECURE:-true}
+      # Set true only behind a reverse proxy you control, so the login rate limit sees real client IPs.
+      TRUST_PROXY: ${TRUST_PROXY:-false}
     ports:
       - "${PORT:-3000}:3000"
 

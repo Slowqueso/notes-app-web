@@ -14,6 +14,12 @@ describe("loadConfig", () => {
     expect(config.port).toBe(3000);
   });
 
+  it("trusts proxy headers only when TRUST_PROXY=true", () => {
+    expect(loadConfig(valid).trustProxy).toBe(false);
+    expect(loadConfig({ ...valid, TRUST_PROXY: "true" }).trustProxy).toBe(true);
+    expect(loadConfig({ ...valid, TRUST_PROXY: "yes" }).trustProxy).toBe(false);
+  });
+
   it("names every missing required variable in one error", () => {
     expect(() => loadConfig({})).toThrowError(/DATABASE_URL[\s\S]*PASSWORD_HASH[\s\S]*SESSION_SECRET/);
   });

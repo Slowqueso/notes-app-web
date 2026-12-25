@@ -10,6 +10,8 @@ export type Config = {
   databaseUrl: string;
   port: number;
   host: string;
+  /** Honour X-Forwarded-For (client IP for the login rate limit). Only enable behind a proxy you control. */
+  trustProxy: boolean;
   auth: AuthConfig;
 };
 
@@ -31,6 +33,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     databaseUrl,
     port,
     host: env.HOST ?? "0.0.0.0",
+    trustProxy: env.TRUST_PROXY === "true",
     auth: {
       passwordHash,
       sessionSecret,

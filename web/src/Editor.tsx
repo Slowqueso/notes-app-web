@@ -1,9 +1,13 @@
 import { ConflictBanner } from "./ConflictBanner";
-import { type ConflictChoice, resolveConflict } from "./conflict";
+import { type ConflictChoice, parseSaveConflict, resolveConflict } from "./conflict";
 import { useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { MarkdownPreview } from "./MarkdownPreview";
 import { NoteDateControl } from "./NoteDateControl";
+import { NOTES_QUERY_KEY } from "./Sidebar";
+import { localToday } from "./today";
+import { TRASH_QUERY_KEY } from "./Trash";
+import { TrashedBanner } from "./TrashedBanner";
 
 export type Note = {
   id: string;
@@ -16,15 +20,9 @@ export type Note = {
   version: number;
 };
 
-export type SaveStatus = "idle" | "unsaved" | "saving" | "saved" | "error" | "conflict";
+export type SaveStatus = "idle" | "unsaved" | "saving" | "saved" | "error" | "conflict" | "trashed";
 
 const AUTOSAVE_DELAY_MS = 800;
-
-/** Today's calendar date in the browser's local timezone, as YYYY-MM-DD. */
-export function localToday(now = new Date()): string {
-  const p = (n: number) => String(n).padStart(2, "0");
-  return `${now.getFullYear()}-${p(now.getMonth() + 1)}-${p(now.getDate())}`;
-}
 
 const STATUS_LABEL: Record<SaveStatus, string> = {
   idle: "",
@@ -33,6 +31,7 @@ const STATUS_LABEL: Record<SaveStatus, string> = {
   saved: "Saved",
   error: "Error saving. Will retry on next edit.",
   conflict: "Conflict: this note changed elsewhere.",
+  trashed: "This note was moved to Trash elsewhere.",
 };
 
 /**
@@ -51,12 +50,13 @@ export function NoteEditor({ initial, onDeleted }: { initial?: Note; onDeleted?:
   );
   const [noteDate, setNoteDate] = useState(initial?.note_date ?? localToday());
   const dateRef = useRef(noteDate);
+  const dateChosen = useRef(false); // until the Owner picks a date, a new Note takes today's date as of its first save
   const savedDate = useRef<string | null>(initial?.note_date ?? null); // null until the Note exists
   const latestBody = useRef(body);
   const savedBody = useRef<string | null>(initial?.body ?? null);
   const inFlight = useRef(false);
   const trashed = useRef(false);
-  const conflict = useRef<Note | null>(null); // latest server copy while a conflict is unresolved
+  const conflict = useRef<Note | null>(null); // latest server copy while a conflict (or remote trashing) is unresolved
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
 
   const save = useCallback(async () => {
@@ -67,6 +67,10 @@ export function NoteEditor({ initial, onDeleted }: { initial?: Note; onDeleted?:
       for (;;) {
         const text = latestBody.current;
         const existing = noteRef.current;
+        if (!existing && !dateChosen.current && dateRef.current !== localToday()) {
+          dateRef.current = localToday(); // the tab was left open past midnight
+          setNoteDate(dateRef.current);
+        }
         const date = dateRef.current;
         if (text === savedBody.current && date === savedDate.current) return;
         if (!existing && text.trim() === "") return; // untouched / still empty: nothing server-side
@@ -83,8 +87,9 @@ export function NoteEditor({ initial, onDeleted }: { initial?: Note; onDeleted?:
               body: JSON.stringify({ body: text, note_date: date }),
             });
         if (res.status === 409) {
-          conflict.current = ((await res.json()) as { note: Note }).note;
-          return setStatus("conflict");
+          const c = parseSaveConflict((await res.json()) as { error?: string; note: Note });
+          conflict.current = c.note;
+          return setStatus(c.kind); // "trashed" must not be treated as a retryable version conflict
         }
         if (!res.ok) return setStatus("error");
         const note = (await res.json()) as Note;
@@ -92,7 +97,7 @@ export function NoteEditor({ initial, onDeleted }: { initial?: Note; onDeleted?:
         savedBody.current = text;
         savedDate.current = date;
         setTitle(note.title);
-        void queryClient.invalidateQueries({ queryKey: ["notes"] }); // refresh the sidebar
+        void queryClient.invalidateQueries({ queryKey: NOTES_QUERY_KEY }); // refresh the sidebar
         if (latestBody.current === text && dateRef.current === date) return setStatus("saved");
       }
     } catch {
@@ -112,13 +117,11 @@ export function NoteEditor({ initial, onDeleted }: { initial?: Note; onDeleted?:
       trashed.current = false;
       return setStatus("error");
     }
-    void queryClient.invalidateQueries({ queryKey: ["notes"] });
+    void queryClient.invalidateQueries({ queryKey: NOTES_QUERY_KEY });
     onDeleted?.();
   };
 
-  const resolve = (choice: ConflictChoice) => {
-    const latest = conflict.current;
-    if (!latest) return;
+  const adopt = (choice: ConflictChoice, latest: Note) => {
     const r = resolveConflict(choice, latest, latestBody.current);
     conflict.current = null;
     noteRef.current = { id: latest.id, version: r.version };
@@ -128,6 +131,38 @@ export function NoteEditor({ initial, onDeleted }: { initial?: Note; onDeleted?:
     setTitle(latest.title);
     if (r.saveAfter) void save();
     else setStatus("saved");
+  };
+
+  const resolve = (choice: ConflictChoice) => {
+    if (conflict.current) adopt(choice, conflict.current);
+  };
+
+  // The Note was trashed in another tab. Restore it (then keep the local text), or move the local text to a new Note.
+  const resolveTrashed = async (choice: "restore" | "new-note") => {
+    const trashedNote = conflict.current;
+    if (!trashedNote) return;
+    if (choice === "new-note") {
+      conflict.current = null;
+      noteRef.current = null;
+      savedBody.current = null;
+      savedDate.current = null;
+      setTitle("");
+      void save();
+      return;
+    }
+    try {
+      const res = await fetch(`/api/trash/${trashedNote.id}/restore`, { method: "POST" });
+      if (!res.ok) return setStatus("error");
+      void queryClient.invalidateQueries({ queryKey: TRASH_QUERY_KEY });
+      adopt("keep-mine", (await res.json()) as Note);
+    } catch {
+      setStatus("error");
+    }
+  };
+
+  const scheduleSave = () => {
+    clearTimeout(timer.current);
+    timer.current = setTimeout(save, AUTOSAVE_DELAY_MS);
   };
 
   const onChange = (value: string) => {
@@ -140,17 +175,16 @@ export function NoteEditor({ initial, onDeleted }: { initial?: Note; onDeleted?:
       return;
     }
     setStatus("unsaved");
-    clearTimeout(timer.current);
-    timer.current = setTimeout(save, AUTOSAVE_DELAY_MS);
+    scheduleSave();
   };
 
   const onDateChange = (date: string) => {
     setNoteDate(date);
     dateRef.current = date;
+    dateChosen.current = true;
     if (conflict.current || !noteRef.current) return; // a not-yet-created Note takes the date with its first save
     setStatus("unsaved");
-    clearTimeout(timer.current);
-    timer.current = setTimeout(save, AUTOSAVE_DELAY_MS);
+    scheduleSave();
   };
 
   // Flush a pending save when leaving the editor.
@@ -177,6 +211,7 @@ export function NoteEditor({ initial, onDeleted }: { initial?: Note; onDeleted?:
         ))}
       </div>
       {status === "conflict" && <ConflictBanner onResolve={resolve} />}
+      {status === "trashed" && <TrashedBanner onResolve={(c) => void resolveTrashed(c)} />}
       <div className="panes">
       {view !== "preview" && (
       <textarea
