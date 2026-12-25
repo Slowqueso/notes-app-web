@@ -111,4 +111,8 @@ small { color: var(--muted); }
 @media (prefers-reduced-motion: reduce) {
   .sidebar { transition: none; }
 }
+
+.search input { width: 100%; box-sizing: border-box; }
+.search-results .snippet { display: block; color: var(--muted); font-size: 0.85rem; }
+.search-results mark { background: #ffe58a; color: inherit; }
 a.button { font: inherit; padding: 0.25rem 0.6rem; border: 1px solid currentColor; border-radius: 4px; color: inherit; text-decoration: none; }

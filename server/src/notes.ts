@@ -48,6 +48,9 @@ export function toNote(r: Row) {
   };
 }
 
+const escapeHtml = (t: string) =>
+  t.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/\"/g, "&quot;").replace(/'/g, "&#39;");
+
 const bad = (reply: FastifyReply, error: string) => reply.code(400).send({ error });
 
 export function registerNotes(app: FastifyInstance, pool: pg.Pool) {
@@ -175,5 +178,30 @@ export function registerNotes(app: FastifyInstance, pool: pg.Pool) {
     const { rowCount } = await pool.query(`DELETE FROM notes WHERE id = $1 AND deleted_at IS NOT NULL`, [id]);
     if (!rowCount) return reply.code(404).send({ error: "not found" });
     return reply.code(204).send();
+  });
+
+  // Full-text search over live Notes (generated `search` tsvector + GIN index).
+  // Snippets are HTML-escaped with <mark>…</mark> as the only markup: ts_headline wraps matches in
+  // control characters (stripped from the body first), which are escaped-around and swapped for <mark>.
+  app.get("/api/search", async (req) => {
+    const { q } = req.query as { q?: unknown };
+    if (typeof q !== "string" || q.trim() === "") return [];
+    const { rows } = await pool.query<{ id: string; body: string; note_date: string; headline: string }>(
+      `WITH query AS (SELECT websearch_to_tsquery('english', $1) AS tsq)
+       SELECT n.id, n.body, n.note_date,
+              ts_headline('english', translate(n.body, E'\x01\x02', '  '), query.tsq,
+                'StartSel=\x01, StopSel=\x02, MaxFragments=1, MaxWords=20, MinWords=8') AS headline
+         FROM notes n, query
+        WHERE n.deleted_at IS NULL AND n.search @@ query.tsq
+        ORDER BY ts_rank(n.search, query.tsq) DESC, n.note_date DESC, n.created_at DESC, n.id DESC
+        LIMIT 50`,
+      [q],
+    );
+    return rows.map((r) => ({
+      id: r.id,
+      title: deriveTitle(r.body),
+      note_date: r.note_date,
+      snippet: escapeHtml(r.headline).replace(/\x01/g, "<mark>").replace(/\x02/g, "</mark>"),
+    }));
   });
 }
