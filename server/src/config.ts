@@ -14,14 +14,19 @@ export type Config = {
 };
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
-  const databaseUrl = env.DATABASE_URL;
-  if (!databaseUrl) throw new Error("DATABASE_URL is required");
+  const missing = ["DATABASE_URL", "PASSWORD_HASH", "SESSION_SECRET"].filter((name) => !env[name]?.trim());
+  if (missing.length > 0) {
+    throw new Error(
+      `Missing required environment variable(s): ${missing.join(", ")}. ` +
+        "Generate PASSWORD_HASH with `npm run hash-password -- <password>` and SESSION_SECRET with `openssl rand -hex 32`. See README.",
+    );
+  }
+  const databaseUrl = env.DATABASE_URL!;
+  const passwordHash = env.PASSWORD_HASH!;
+  const sessionSecret = env.SESSION_SECRET!;
+  if (sessionSecret.length < 32) throw new Error("SESSION_SECRET must be at least 32 characters (openssl rand -hex 32)");
   const port = Number(env.PORT ?? 3000);
   if (!Number.isInteger(port)) throw new Error("PORT must be an integer");
-  const passwordHash = env.PASSWORD_HASH;
-  if (!passwordHash) throw new Error("PASSWORD_HASH is required (generate with: npm run hash-password -- <password>)");
-  const sessionSecret = env.SESSION_SECRET;
-  if (!sessionSecret || sessionSecret.length < 32) throw new Error("SESSION_SECRET is required (at least 32 characters)");
   return {
     databaseUrl,
     port,

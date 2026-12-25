@@ -1,0 +1,38 @@
+# Production: Postgres + one Node server that serves /api and the built frontend on a single origin.
+# Usage: docker compose -f docker-compose.prod.yml --env-file .env up -d --build
+# Required in .env: POSTGRES_PASSWORD, PASSWORD_HASH, SESSION_SECRET (compose refuses to start without them).
+services:
+  postgres:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-notes}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+      POSTGRES_DB: ${POSTGRES_DB:-notes}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  app:
+    build: .
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      NODE_ENV: production
+      DATABASE_URL: postgres://${POSTGRES_USER:-notes}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-notes}
+      PORT: 3000
+      HOST: 0.0.0.0
+      PASSWORD_HASH: ${PASSWORD_HASH:?Set PASSWORD_HASH in .env (npm run hash-password -- <password>)}
+      SESSION_SECRET: ${SESSION_SECRET:?Set SESSION_SECRET in .env (openssl rand -hex 32)}
+      COOKIE_SECURE: ${COOKIE_SECURE:-true}
+    ports:
+      - "${PORT:-3000}:3000"
+
+volumes:
+  pgdata:
