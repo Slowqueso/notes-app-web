@@ -5,6 +5,7 @@
 - `npm run dev`: Postgres in Docker, server with reload on :3000, Vite on :5173 (copy `.env.example` to `.env` first)
 - `npm run migrate`: apply SQL migrations from `server/migrations`
 - `npm run test:ci`: start Postgres, then run API tests over HTTP against a throwaway database (ADR-0002)
+- `npm run test:e2e`: Playwright browser flows (sign in/autosave/Ctrl+S, two-tab conflict, search). Needs Docker; starts its own throwaway Postgres on a random port, builds web, serves the app on :3100 (`E2E_PORT` to change), then tears everything down. First run: `npx playwright install chromium`. Not part of `npm test`.
 - `npm run typecheck`
 
 Config comes from env vars: `DATABASE_URL`, `PASSWORD_HASH` (generate with `npm run hash-password -- <password>`) and `SESSION_SECRET` (32+ chars) are required; `PORT`, `HOST`, `COOKIE_SECURE` (set `true` behind HTTPS) are optional; Compose also reads `POSTGRES_*`.
