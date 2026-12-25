@@ -1,3 +1,5 @@
+import { ConflictBanner } from "./ConflictBanner";
+import { type ConflictChoice, resolveConflict } from "./conflict";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 export type Note = {
@@ -46,11 +48,12 @@ export function NoteEditor({ initial }: { initial?: Note }) {
   const latestBody = useRef(body);
   const savedBody = useRef<string | null>(initial?.body ?? null);
   const inFlight = useRef(false);
+  const conflict = useRef<Note | null>(null); // latest server copy while a conflict is unresolved
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
 
   const save = useCallback(async () => {
     clearTimeout(timer.current);
-    if (inFlight.current) return; // the running save re-checks when it finishes
+    if (inFlight.current || conflict.current) return; // the running save re-checks when it finishes
     inFlight.current = true;
     try {
       for (;;) {
@@ -70,7 +73,10 @@ export function NoteEditor({ initial }: { initial?: Note }) {
               headers: { "content-type": "application/json" },
               body: JSON.stringify({ body: text, note_date: dateRef.current }),
             });
-        if (res.status === 409) return setStatus("conflict");
+        if (res.status === 409) {
+          conflict.current = ((await res.json()) as { note: Note }).note;
+          return setStatus("conflict");
+        }
         if (!res.ok) return setStatus("error");
         const note = (await res.json()) as Note;
         noteRef.current = { id: note.id, version: note.version };
@@ -85,9 +91,24 @@ export function NoteEditor({ initial }: { initial?: Note }) {
     }
   }, []);
 
+  const resolve = (choice: ConflictChoice) => {
+    const latest = conflict.current;
+    if (!latest) return;
+    const r = resolveConflict(choice, latest, latestBody.current);
+    conflict.current = null;
+    noteRef.current = { id: latest.id, version: r.version };
+    savedBody.current = r.savedBody;
+    latestBody.current = r.body;
+    setBody(r.body);
+    setTitle(latest.title);
+    if (r.saveAfter) void save();
+    else setStatus("saved");
+  };
+
   const onChange = (value: string) => {
     setBody(value);
     latestBody.current = value;
+    if (conflict.current) return; // autosave stays paused until the Owner resolves the conflict
     if (value === savedBody.current || (!noteRef.current && value.trim() === "")) {
       clearTimeout(timer.current);
       setStatus(noteRef.current ? "saved" : "idle");
@@ -113,6 +134,7 @@ export function NoteEditor({ initial }: { initial?: Note }) {
           {STATUS_LABEL[status]}
         </span>
       </header>
+      {status === "conflict" && <ConflictBanner onResolve={resolve} />}
       <textarea
         aria-label="Note body"
         autoFocus
