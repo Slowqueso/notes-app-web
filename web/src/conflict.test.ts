@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { resolveConflict } from "./conflict";
+import { parseSaveConflict, resolveConflict } from "./conflict";
 
 const latest = { id: "n1", body: "theirs", title: "theirs", version: 7 };
 
@@ -20,5 +20,18 @@ describe("resolveConflict", () => {
       version: 7,
       saveAfter: true,
     });
+  });
+});
+
+describe("parseSaveConflict", () => {
+  const note = { id: "n1", body: "theirs", title: "theirs", version: 7 };
+
+  it("treats 409 'trashed' distinctly from a version conflict", () => {
+    expect(parseSaveConflict({ error: "trashed", note })).toEqual({ kind: "trashed", note });
+    expect(parseSaveConflict({ error: "conflict", note })).toEqual({ kind: "conflict", note });
+  });
+
+  it("defaults to a version conflict for unknown 409 bodies", () => {
+    expect(parseSaveConflict({ note })).toEqual({ kind: "conflict", note });
   });
 });

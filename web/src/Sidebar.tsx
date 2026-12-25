@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { localToday } from "./Editor";
+import { useToday } from "./today";
 
 export type NoteSummary = { id: string; title: string; note_date: string };
 
@@ -32,7 +32,7 @@ export function NotesSidebar({
       return res.json();
     },
   });
-  const today = localToday();
+  const today = useToday();
 
   return (
     <nav aria-label="Notes by day">

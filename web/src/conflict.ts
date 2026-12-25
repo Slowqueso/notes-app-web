@@ -21,3 +21,10 @@ export function resolveConflict(
     ? { ...base, body: latest.body, saveAfter: false }
     : { ...base, body: localBody, saveAfter: true };
 }
+
+/** What a 409 from PATCH means: a version conflict, or the Note was moved to Trash elsewhere (read-only until restored). */
+export type SaveConflict<N> = { kind: "conflict" | "trashed"; note: N };
+
+export function parseSaveConflict<N>(body: { error?: string; note: N }): SaveConflict<N> {
+  return { kind: body.error === "trashed" ? "trashed" : "conflict", note: body.note };
+}

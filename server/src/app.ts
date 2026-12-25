@@ -11,8 +11,8 @@ import { registerNotes } from "./notes.js";
 
 const webDist = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../web/dist");
 
-export async function buildApp({ pool, auth }: { pool: Pool; auth: AuthConfig }) {
-  const app = Fastify({ logger: process.env.NODE_ENV !== "test" && !process.env.VITEST });
+export async function buildApp({ pool, auth, trustProxy = false }: { pool: Pool; auth: AuthConfig; trustProxy?: boolean }) {
+  const app = Fastify({ logger: process.env.NODE_ENV !== "test" && !process.env.VITEST, trustProxy });
 
   registerAuth(app, auth);
   registerNotes(app, pool);

@@ -1,4 +1,4 @@
-import type { FastifyInstance, FastifyReply } from "fastify";
+import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import pg from "pg";
 
 // Note Dates are plain calendar dates: hand back 'YYYY-MM-DD' instead of a JS Date (OID 1082 = date).
@@ -23,7 +23,7 @@ export function deriveTitle(body: string): string {
   return first ? first.trim() : "Untitled";
 }
 
-type Row = {
+export type Row = {
   id: string;
   body: string;
   note_date: string;
@@ -51,6 +51,23 @@ export function toNote(r: Row) {
 const escapeHtml = (t: string) =>
   t.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/\"/g, "&quot;").replace(/'/g, "&#39;");
 
+/** Sidebar/search shape shared by every list endpoint. */
+const toSummary = (r: Pick<Row, "id" | "body" | "note_date">) => ({
+  id: r.id,
+  title: deriveTitle(r.body),
+  note_date: r.note_date,
+});
+
+const notFound = (reply: FastifyReply) => reply.code(404).send({ error: "not found" });
+
+/** Returns the id from route params when it is a UUID; otherwise sends 404 and returns null. */
+function noteIdOr404(req: FastifyRequest, reply: FastifyReply): string | null {
+  const { id } = req.params as { id: string };
+  if (UUID_RE.test(id)) return id;
+  notFound(reply);
+  return null;
+}
+
 const bad = (reply: FastifyReply, error: string) => reply.code(400).send({ error });
 
 export function registerNotes(app: FastifyInstance, pool: pg.Pool) {
@@ -74,20 +91,19 @@ export function registerNotes(app: FastifyInstance, pool: pg.Pool) {
         WHERE deleted_at IS NULL
         ORDER BY note_date DESC, created_at DESC, id DESC`,
     );
-    return rows.map((r) => ({ id: r.id, title: deriveTitle(r.body), note_date: r.note_date }));
+    return rows.map(toSummary);
   });
 
   app.get("/api/notes/:id", async (req, reply) => {
-    const { id } = req.params as { id: string };
-    if (!UUID_RE.test(id)) return reply.code(404).send({ error: "not found" });
+    const id = noteIdOr404(req, reply);
+    if (!id) return;
     const { rows } = await pool.query<Row>(`SELECT ${COLUMNS} FROM notes WHERE id = $1`, [id]);
-    if (!rows[0]) return reply.code(404).send({ error: "not found" });
+    if (!rows[0]) return notFound(reply);
     return toNote(rows[0]);
   });
 
   // Partial update with optimistic concurrency (ADR-0003): `version` is the version the client last saw.
   app.patch("/api/notes/:id", async (req, reply) => {
-    const { id } = req.params as { id: string };
     const { body, note_date, version } = (req.body ?? {}) as {
       body?: unknown;
       note_date?: unknown;
@@ -97,7 +113,8 @@ export function registerNotes(app: FastifyInstance, pool: pg.Pool) {
     if (body === undefined && note_date === undefined) return bad(reply, "nothing to update");
     if (body !== undefined && typeof body !== "string") return bad(reply, "body must be a string");
     if (note_date !== undefined && !isValidNoteDate(note_date)) return bad(reply, "note_date must be YYYY-MM-DD");
-    if (!UUID_RE.test(id)) return reply.code(404).send({ error: "not found" });
+    const id = noteIdOr404(req, reply);
+    if (!id) return;
 
     const { rows } = await pool.query<Row>(
       `UPDATE notes
@@ -112,7 +129,7 @@ export function registerNotes(app: FastifyInstance, pool: pg.Pool) {
     if (rows[0]) return toNote(rows[0]);
 
     const current = await pool.query<Row>(`SELECT ${COLUMNS} FROM notes WHERE id = $1`, [id]);
-    if (!current.rows[0]) return reply.code(404).send({ error: "not found" });
+    if (!current.rows[0]) return notFound(reply);
     // A trashed Note is read-only until restored.
     const error = current.rows[0].deleted_at ? "trashed" : "conflict";
     return reply.code(409).send({ error, note: toNote(current.rows[0]) });
@@ -120,8 +137,8 @@ export function registerNotes(app: FastifyInstance, pool: pg.Pool) {
 
   // Delete = move to Trash (soft). Idempotent; bumps version so stale editors get a conflict.
   app.delete("/api/notes/:id", async (req, reply) => {
-    const { id } = req.params as { id: string };
-    if (!UUID_RE.test(id)) return reply.code(404).send({ error: "not found" });
+    const id = noteIdOr404(req, reply);
+    if (!id) return;
     const { rows } = await pool.query<Row>(
       `UPDATE notes
           SET deleted_at = COALESCE(deleted_at, now()),
@@ -130,7 +147,7 @@ export function registerNotes(app: FastifyInstance, pool: pg.Pool) {
         RETURNING ${COLUMNS}`,
       [id],
     );
-    if (!rows[0]) return reply.code(404).send({ error: "not found" });
+    if (!rows[0]) return notFound(reply);
     return toNote(rows[0]);
   });
 
@@ -142,17 +159,15 @@ export function registerNotes(app: FastifyInstance, pool: pg.Pool) {
         ORDER BY deleted_at DESC, id DESC`,
     );
     return rows.map((r) => ({
-      id: r.id,
-      title: deriveTitle(r.body),
-      note_date: r.note_date,
+      ...toSummary(r),
       deleted_at: r.deleted_at!.toISOString(),
     }));
   });
 
   // Restore returns the Note to its Note Date. No-op (200) if it is not trashed.
   app.post("/api/trash/:id/restore", async (req, reply) => {
-    const { id } = req.params as { id: string };
-    if (!UUID_RE.test(id)) return reply.code(404).send({ error: "not found" });
+    const id = noteIdOr404(req, reply);
+    if (!id) return;
     const { rows } = await pool.query<Row>(
       `UPDATE notes
           SET deleted_at = NULL,
@@ -161,7 +176,7 @@ export function registerNotes(app: FastifyInstance, pool: pg.Pool) {
         RETURNING ${COLUMNS}`,
       [id],
     );
-    if (!rows[0]) return reply.code(404).send({ error: "not found" });
+    if (!rows[0]) return notFound(reply);
     return toNote(rows[0]);
   });
 
@@ -173,10 +188,10 @@ export function registerNotes(app: FastifyInstance, pool: pg.Pool) {
 
   // Purge one trashed Note. Live Notes cannot be purged (404).
   app.delete("/api/trash/:id", async (req, reply) => {
-    const { id } = req.params as { id: string };
-    if (!UUID_RE.test(id)) return reply.code(404).send({ error: "not found" });
+    const id = noteIdOr404(req, reply);
+    if (!id) return;
     const { rowCount } = await pool.query(`DELETE FROM notes WHERE id = $1 AND deleted_at IS NOT NULL`, [id]);
-    if (!rowCount) return reply.code(404).send({ error: "not found" });
+    if (!rowCount) return notFound(reply);
     return reply.code(204).send();
   });
 
@@ -198,9 +213,7 @@ export function registerNotes(app: FastifyInstance, pool: pg.Pool) {
       [q],
     );
     return rows.map((r) => ({
-      id: r.id,
-      title: deriveTitle(r.body),
-      note_date: r.note_date,
+      ...toSummary(r),
       snippet: escapeHtml(r.headline).replace(/\x01/g, "<mark>").replace(/\x02/g, "</mark>"),
     }));
   });

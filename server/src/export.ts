@@ -2,7 +2,7 @@ import { Readable } from "node:stream";
 import { Zip, ZipDeflate, strToU8 } from "fflate";
 import type { FastifyInstance } from "fastify";
 import type pg from "pg";
-import { deriveTitle } from "./notes.js";
+import { deriveTitle, type Row } from "./notes.js";
 
 const sanitiseTitle = (title: string) =>
   title
@@ -16,7 +16,7 @@ const sanitiseTitle = (title: string) =>
 /** Streams a zip of all non-trashed Notes: <note_date>/<title>-<short id>.md with YAML frontmatter. */
 export function registerExport(app: FastifyInstance, pool: pg.Pool) {
   app.get("/api/export", async (_req, reply) => {
-    const { rows } = await pool.query<{ id: string; body: string; note_date: string; created_at: Date; updated_at: Date }>(
+    const { rows } = await pool.query<Pick<Row, "id" | "body" | "note_date" | "created_at" | "updated_at">>(
       "SELECT id, body, note_date, created_at, updated_at FROM notes WHERE deleted_at IS NULL ORDER BY note_date, created_at",
     );
     const stream = new Readable({ read() {} });
@@ -37,6 +37,7 @@ export function registerExport(app: FastifyInstance, pool: pg.Pool) {
       );
     }
     zip.end();
+    // The archive name uses the server's UTC day (the zip is not tied to any Note Date, which are plain calendar dates).
     const day = new Date().toISOString().slice(0, 10);
     return reply
       .header("content-type", "application/zip")

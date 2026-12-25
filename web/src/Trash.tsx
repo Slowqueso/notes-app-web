@@ -45,7 +45,7 @@ export function TrashView() {
       return res.json();
     },
   });
-  const act = useMutation({
+  const trashAction = useMutation({
     mutationFn: async (req: { url: string; method: string; confirm?: string }) => {
       if (req.confirm && !window.confirm(req.confirm)) return;
       const res = await fetch(req.url, { method: req.method });
@@ -62,16 +62,16 @@ export function TrashView() {
       <h2>Trash</h2>
       {isPending && <p>Loading…</p>}
       {isError && <p role="alert">Could not load Trash.</p>}
-      {act.isError && <p role="alert">That action failed.</p>}
+      {trashAction.isError && <p role="alert">That action failed.</p>}
       {data && (
         <TrashList
           notes={data}
-          onRestore={(id) => act.mutate({ url: `/api/trash/${id}/restore`, method: "POST" })}
+          onRestore={(id) => trashAction.mutate({ url: `/api/trash/${id}/restore`, method: "POST" })}
           onPurge={(id) =>
-            act.mutate({ url: `/api/trash/${id}`, method: "DELETE", confirm: "Permanently delete this note?" })
+            trashAction.mutate({ url: `/api/trash/${id}`, method: "DELETE", confirm: "Permanently delete this note?" })
           }
           onEmpty={() =>
-            act.mutate({ url: "/api/trash", method: "DELETE", confirm: "Permanently delete everything in Trash?" })
+            trashAction.mutate({ url: "/api/trash", method: "DELETE", confirm: "Permanently delete everything in Trash?" })
           }
         />
       )}
