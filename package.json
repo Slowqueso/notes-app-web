@@ -2,7 +2,10 @@
   "name": "notes-app-web",
   "private": true,
   "type": "module",
-  "workspaces": ["server", "web"],
+  "workspaces": [
+    "server",
+    "web"
+  ],
   "scripts": {
     "dev": "docker compose up -d --wait postgres && concurrently -n server,web \"npm run dev -w server\" \"npm run dev -w web\"",
     "start": "docker compose up --build",
@@ -11,9 +14,11 @@
     "typecheck": "npm run typecheck -w server && npm run typecheck -w web",
     "build": "npm run build -w web && npm run build -w server",
     "test": "npm test -w server && npm test -w web",
-    "test:ci": "docker compose up -d --wait postgres && npm test"
+    "test:ci": "docker compose up -d --wait postgres && npm test",
+    "test:e2e": "playwright test"
   },
   "devDependencies": {
+    "@playwright/test": "^1.66.1",
     "concurrently": "^9.0.0"
   }
 }
