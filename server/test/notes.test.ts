@@ -142,3 +142,39 @@ describe("schema", () => {
     }
   });
 });
+
+describe("list notes", () => {
+  // Far-future dates keep these assertions independent of other tests sharing the database.
+  const mine = (list: { id: string; note_date: string }[]) => list.filter((n) => n.note_date.startsWith("2090-"));
+  const list = async () => {
+    const res = await api("/api/notes");
+    expect(res.status).toBe(200);
+    return res.json();
+  };
+
+  it("requires a session", async () => {
+    expect((await fetch(`${baseUrl()}/api/notes`)).status).toBe(401);
+  });
+
+  it("orders newest day first, then newest Note first within a day, and allows many Notes per day", async () => {
+    const a = await (await create({ body: "# A older day", note_date: "2090-01-01" })).json();
+    const b = await (await create({ body: "# B newer day first", note_date: "2090-01-02" })).json();
+    const c = await (await create({ body: "# C newer day second", note_date: "2090-01-02" })).json();
+    const d = await (await create({ body: "# D newer day third", note_date: "2090-01-02" })).json();
+    const got = mine(await list());
+    expect(got.map((n: { id: string }) => n.id)).toEqual([d.id, c.id, b.id, a.id]);
+    expect(got[0]).toEqual({ id: d.id, title: "D newer day third", note_date: "2090-01-02" });
+  });
+
+  it("omits trashed Notes", async () => {
+    const keep = await (await create({ body: "keep", note_date: "2090-02-01" })).json();
+    const gone = await (await create({ body: "gone", note_date: "2090-02-01" })).json();
+    const { default: pg } = await import("pg");
+    const pool = new pg.Pool({ connectionString: process.env.TEST_DATABASE_URL });
+    await pool.query("UPDATE notes SET deleted_at = now() WHERE id = $1", [gone.id]);
+    await pool.end();
+    const ids = (await list()).map((n: { id: string }) => n.id);
+    expect(ids).toContain(keep.id);
+    expect(ids).not.toContain(gone.id);
+  });
+});
