@@ -3,6 +3,7 @@ import { type ConflictChoice, resolveConflict } from "./conflict";
 import { useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { MarkdownPreview } from "./MarkdownPreview";
+import { NoteDateControl } from "./NoteDateControl";
 
 export type Note = {
   id: string;
@@ -48,7 +49,9 @@ export function NoteEditor({ initial, onDeleted }: { initial?: Note; onDeleted?:
   const noteRef = useRef<{ id: string; version: number } | null>(
     initial ? { id: initial.id, version: initial.version } : null,
   );
-  const dateRef = useRef(initial?.note_date ?? localToday());
+  const [noteDate, setNoteDate] = useState(initial?.note_date ?? localToday());
+  const dateRef = useRef(noteDate);
+  const savedDate = useRef<string | null>(initial?.note_date ?? null); // null until the Note exists
   const latestBody = useRef(body);
   const savedBody = useRef<string | null>(initial?.body ?? null);
   const inFlight = useRef(false);
@@ -64,19 +67,20 @@ export function NoteEditor({ initial, onDeleted }: { initial?: Note; onDeleted?:
       for (;;) {
         const text = latestBody.current;
         const existing = noteRef.current;
-        if (text === savedBody.current) return;
+        const date = dateRef.current;
+        if (text === savedBody.current && date === savedDate.current) return;
         if (!existing && text.trim() === "") return; // untouched / still empty: nothing server-side
         setStatus("saving");
         const res = existing
           ? await fetch(`/api/notes/${existing.id}`, {
               method: "PATCH",
               headers: { "content-type": "application/json" },
-              body: JSON.stringify({ body: text, version: existing.version }),
+              body: JSON.stringify({ body: text, note_date: date, version: existing.version }),
             })
           : await fetch("/api/notes", {
               method: "POST",
               headers: { "content-type": "application/json" },
-              body: JSON.stringify({ body: text, note_date: dateRef.current }),
+              body: JSON.stringify({ body: text, note_date: date }),
             });
         if (res.status === 409) {
           conflict.current = ((await res.json()) as { note: Note }).note;
@@ -86,9 +90,10 @@ export function NoteEditor({ initial, onDeleted }: { initial?: Note; onDeleted?:
         const note = (await res.json()) as Note;
         noteRef.current = { id: note.id, version: note.version };
         savedBody.current = text;
+        savedDate.current = date;
         setTitle(note.title);
         void queryClient.invalidateQueries({ queryKey: ["notes"] }); // refresh the sidebar
-        if (latestBody.current === text) return setStatus("saved");
+        if (latestBody.current === text && dateRef.current === date) return setStatus("saved");
       }
     } catch {
       setStatus("error");
@@ -139,6 +144,15 @@ export function NoteEditor({ initial, onDeleted }: { initial?: Note; onDeleted?:
     timer.current = setTimeout(save, AUTOSAVE_DELAY_MS);
   };
 
+  const onDateChange = (date: string) => {
+    setNoteDate(date);
+    dateRef.current = date;
+    if (conflict.current || !noteRef.current) return; // a not-yet-created Note takes the date with its first save
+    setStatus("unsaved");
+    clearTimeout(timer.current);
+    timer.current = setTimeout(save, AUTOSAVE_DELAY_MS);
+  };
+
   // Flush a pending save when leaving the editor.
   useEffect(() => () => {
     clearTimeout(timer.current);
@@ -149,7 +163,7 @@ export function NoteEditor({ initial, onDeleted }: { initial?: Note; onDeleted?:
     <section>
       <header>
         <strong>{title || (noteRef.current ? "Untitled" : "New note")}</strong>{" "}
-        <small>{dateRef.current}</small>{" "}
+        <NoteDateControl value={noteDate} onChange={onDateChange} />{" "}
         <span role="status" aria-live="polite" data-status={status}>
           {STATUS_LABEL[status]}
         </span>
@@ -163,7 +177,7 @@ export function NoteEditor({ initial, onDeleted }: { initial?: Note; onDeleted?:
         ))}
       </div>
       {status === "conflict" && <ConflictBanner onResolve={resolve} />}
-      <div style={{ display: "flex", gap: "1rem" }}>
+      <div className="panes">
       {view !== "preview" && (
       <textarea
         aria-label="Note body"
@@ -177,11 +191,10 @@ export function NoteEditor({ initial, onDeleted }: { initial?: Note; onDeleted?:
             void save();
           }
         }}
-        style={{ flex: 1, width: "100%", minHeight: "60vh", font: "inherit" }}
       />
       )}
       {view !== "edit" && (
-        <div style={{ flex: 1, minWidth: 0 }}>
+        <div className="pane">
           <MarkdownPreview source={body} />
         </div>
       )}
