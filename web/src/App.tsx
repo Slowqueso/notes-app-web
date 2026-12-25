@@ -9,6 +9,7 @@ export function App() {
   const [status, setStatus] = useState<Status>("loading");
   const [editorKey, setEditorKey] = useState(0);
   const [openId, setOpenId] = useState<string | null>(null);
+  const [drawerOpen, setDrawerOpen] = useState(false);
 
   useEffect(() => {
     fetch("/api/auth/session")
@@ -20,23 +21,37 @@ export function App() {
   if (status === "signed-out") return <Login onSignedIn={() => setStatus("signed-in")} />;
 
   return (
-    <main>
+    <main className="app">
       <h1>Notes</h1>
-      <button onClick={() => {
+      <div className="toolbar">
+        <button
+          className="menu-button"
+          aria-label="Toggle notes list"
+          aria-expanded={drawerOpen}
+          onClick={() => setDrawerOpen((o) => !o)}
+        >
+          Menu
+        </button>
+        <button onClick={() => {
           setOpenId(null);
           setEditorKey((k) => k + 1);
-        }}>New note</button>{" "}
-      <button
-        onClick={async () => {
-          await fetch("/api/auth/logout", { method: "POST" });
-          setStatus("signed-out");
-        }}
-      >
-        Sign out
-      </button>
-      <div style={{ display: "flex", gap: "1.5rem" }}>
-        <NotesSidebar selectedId={openId} onSelect={setOpenId} />
-        <div style={{ flex: 1 }}>
+          setDrawerOpen(false);
+        }}>New note</button>
+        <button
+          onClick={async () => {
+            await fetch("/api/auth/logout", { method: "POST" });
+            setStatus("signed-out");
+          }}
+        >
+          Sign out
+        </button>
+      </div>
+      <div className="layout">
+        <div className="sidebar" data-open={drawerOpen}>
+          <NotesSidebar selectedId={openId} onSelect={(id) => { setOpenId(id); setDrawerOpen(false); }} />
+        </div>
+        {drawerOpen && <div className="scrim" onClick={() => setDrawerOpen(false)} />}
+        <div className="content">
           {openId ? <OpenNote id={openId} /> : <NoteEditor key={editorKey} />}
         </div>
       </div>
