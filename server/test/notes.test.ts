@@ -145,7 +145,7 @@ describe("schema", () => {
 
 describe("list notes", () => {
   // Far-future dates keep these assertions independent of other tests sharing the database.
-  const mine = (list: { note_date: string }[]) => list.filter((n) => n.note_date.startsWith("2090-"));
+  const mine = (list: { id: string; note_date: string }[]) => list.filter((n) => n.note_date.startsWith("2090-"));
   const list = async () => {
     const res = await api("/api/notes");
     expect(res.status).toBe(200);
