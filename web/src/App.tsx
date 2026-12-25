@@ -1,6 +1,7 @@
 import { type FormEvent, useEffect, useState } from "react";
 import { NoteEditor } from "./Editor";
 import { OpenNote } from "./OpenNote";
+import { SearchBox } from "./Search";
 import { NotesSidebar } from "./Sidebar";
 import { TrashView } from "./Trash";
 
@@ -52,6 +53,7 @@ export function App() {
       </div>
       <div className="layout">
         <div className="sidebar" data-open={drawerOpen}>
+          <SearchBox onSelect={(id) => { setShowTrash(false); setOpenId(id); setDrawerOpen(false); }} />
           <NotesSidebar selectedId={openId} onSelect={(id) => { setShowTrash(false); setOpenId(id); setDrawerOpen(false); }} />
         </div>
         {drawerOpen && <div className="scrim" onClick={() => setDrawerOpen(false)} />}
