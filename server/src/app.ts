@@ -6,6 +6,7 @@ import Fastify from "fastify";
 import type { Pool } from "pg";
 import { registerAuth } from "./auth.js";
 import type { AuthConfig } from "./config.js";
+import { registerExport } from "./export.js";
 import { registerNotes } from "./notes.js";
 
 const webDist = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../web/dist");
@@ -15,6 +16,7 @@ export async function buildApp({ pool, auth }: { pool: Pool; auth: AuthConfig })
 
   registerAuth(app, auth);
   registerNotes(app, pool);
+  registerExport(app, pool);
 
   app.get("/api/health", async (_req, reply) => {
     try {

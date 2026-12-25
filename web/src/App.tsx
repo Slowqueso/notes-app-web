@@ -40,6 +40,7 @@ export function App() {
           setEditorKey((k) => k + 1);
           setDrawerOpen(false);
         }}>New note</button>
+        <a className="button" href="/api/export" download>Export</a>
         <button onClick={() => { setShowTrash((t) => !t); setDrawerOpen(false); }} aria-pressed={showTrash}>Trash</button>
         <button
           onClick={async () => {

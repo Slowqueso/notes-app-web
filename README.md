@@ -47,3 +47,7 @@ docker compose -f docker-compose.prod.yml exec -T postgres pg_restore -U notes -
 ```
 
 Adjust `-U`/`-d` if you changed `POSTGRES_USER`/`POSTGRES_DB`. Store dumps off the host. The `pgdata` volume holds the live data; do not delete it with `docker compose down -v`.
+
+## Export
+
+Click **Export** in the toolbar (or `GET /api/export` with a session cookie) to download a zip of all non-trashed Notes. Each Note is a `.md` file in a folder named for its Note Date (`YYYY-MM-DD/title-shortid.md`), starting with YAML frontmatter (`note_date`, `created_at`, `updated_at`) followed by the unchanged body. There is no import.
