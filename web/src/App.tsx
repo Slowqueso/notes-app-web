@@ -2,6 +2,7 @@ import { type FormEvent, useEffect, useState } from "react";
 import { NoteEditor } from "./Editor";
 import { OpenNote } from "./OpenNote";
 import { NotesSidebar } from "./Sidebar";
+import { TrashView } from "./Trash";
 
 type Status = "loading" | "signed-out" | "signed-in";
 
@@ -9,6 +10,7 @@ export function App() {
   const [status, setStatus] = useState<Status>("loading");
   const [editorKey, setEditorKey] = useState(0);
   const [openId, setOpenId] = useState<string | null>(null);
+  const [showTrash, setShowTrash] = useState(false);
   const [drawerOpen, setDrawerOpen] = useState(false);
 
   useEffect(() => {
@@ -33,10 +35,12 @@ export function App() {
           Menu
         </button>
         <button onClick={() => {
+          setShowTrash(false);
           setOpenId(null);
           setEditorKey((k) => k + 1);
           setDrawerOpen(false);
         }}>New note</button>
+        <button onClick={() => { setShowTrash((t) => !t); setDrawerOpen(false); }} aria-pressed={showTrash}>Trash</button>
         <button
           onClick={async () => {
             await fetch("/api/auth/logout", { method: "POST" });
@@ -48,11 +52,11 @@ export function App() {
       </div>
       <div className="layout">
         <div className="sidebar" data-open={drawerOpen}>
-          <NotesSidebar selectedId={openId} onSelect={(id) => { setOpenId(id); setDrawerOpen(false); }} />
+          <NotesSidebar selectedId={openId} onSelect={(id) => { setShowTrash(false); setOpenId(id); setDrawerOpen(false); }} />
         </div>
         {drawerOpen && <div className="scrim" onClick={() => setDrawerOpen(false)} />}
         <div className="content">
-          {openId ? <OpenNote id={openId} /> : <NoteEditor key={editorKey} />}
+          {showTrash ? <TrashView /> : openId ? <OpenNote id={openId} onDeleted={() => { setOpenId(null); setEditorKey((k) => k + 1); }} /> : <NoteEditor key={editorKey} />}
         </div>
       </div>
     </main>
