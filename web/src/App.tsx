@@ -1,28 +1,61 @@
-import { useEffect, useState } from "react";
+import { type FormEvent, useEffect, useState } from "react";
 
-type Health = { status: string; database: string };
+type Status = "loading" | "signed-out" | "signed-in";
 
 export function App() {
-  const [health, setHealth] = useState<Health | "error" | null>(null);
+  const [status, setStatus] = useState<Status>("loading");
 
   useEffect(() => {
-    fetch("/api/health")
-      .then((r) => r.json())
-      .then(setHealth)
-      .catch(() => setHealth("error"));
+    fetch("/api/auth/session")
+      .then((r) => setStatus(r.ok ? "signed-in" : "signed-out"))
+      .catch(() => setStatus("signed-out"));
   }, []);
+
+  if (status === "loading") return <main>Loading…</main>;
+  if (status === "signed-out") return <Login onSignedIn={() => setStatus("signed-in")} />;
 
   return (
     <main>
       <h1>Notes</h1>
-      <p>
-        Server:{" "}
-        {health === null
-          ? "checking…"
-          : health === "error"
-            ? "unreachable"
-            : `${health.status}, database ${health.database}`}
-      </p>
+      <button
+        onClick={async () => {
+          await fetch("/api/auth/logout", { method: "POST" });
+          setStatus("signed-out");
+        }}
+      >
+        Sign out
+      </button>
+    </main>
+  );
+}
+
+function Login({ onSignedIn }: { onSignedIn: () => void }) {
+  const [password, setPassword] = useState("");
+  const [error, setError] = useState<string | null>(null);
+
+  async function submit(e: FormEvent) {
+    e.preventDefault();
+    setError(null);
+    const res = await fetch("/api/auth/login", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ password }),
+    });
+    if (res.ok) return onSignedIn();
+    setError(res.status === 429 ? "Too many attempts. Try again later." : "Wrong password.");
+  }
+
+  return (
+    <main>
+      <h1>Sign in</h1>
+      <form onSubmit={submit}>
+        <label>
+          Password{" "}
+          <input type="password" autoFocus autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} />
+        </label>{" "}
+        <button type="submit">Sign in</button>
+        {error && <p role="alert">{error}</p>}
+      </form>
     </main>
   );
 }

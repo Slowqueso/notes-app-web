@@ -24,6 +24,9 @@ services:
       DATABASE_URL: postgres://${POSTGRES_USER:-notes}:${POSTGRES_PASSWORD:-notes}@postgres:5432/${POSTGRES_DB:-notes}
       PORT: 3000
       HOST: 0.0.0.0
+      PASSWORD_HASH: ${PASSWORD_HASH:-}
+      SESSION_SECRET: ${SESSION_SECRET:-}
+      COOKIE_SECURE: ${COOKIE_SECURE:-false}
     ports:
       - "${PORT:-3000}:3000"
 
