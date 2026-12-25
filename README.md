@@ -7,4 +7,4 @@
 - `npm run test:ci`: start Postgres, then run API tests over HTTP against a throwaway database (ADR-0002)
 - `npm run typecheck`
 
-Config comes from env vars: `DATABASE_URL` (required), `PORT`, `HOST`; Compose also reads `POSTGRES_*`.
+Config comes from env vars: `DATABASE_URL`, `PASSWORD_HASH` (generate with `npm run hash-password -- <password>`) and `SESSION_SECRET` (32+ chars) are required; `PORT`, `HOST`, `COOKIE_SECURE` (set `true` behind HTTPS) are optional; Compose also reads `POSTGRES_*`.
